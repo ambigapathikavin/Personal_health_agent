@@ -21,6 +21,12 @@
 
 ## What works now
 
+### Use the public Android build
+
+After the Android workflow finishes for a version tag, download the debug APK from [GitHub Releases](https://github.com/ambigapathikavin/Personal_health_agent/releases/latest). On Android, open the APK and approve installation from that source if Android asks. This is a sideloaded debug build, not a Play Store release. Review the code and release notes before installing software from a public repository.
+
+The web app currently runs locally; it is **not** deployed as a public multi-user website. Its SQLite database and export route are not safe for public hosting with personal health data.
+
 ### Web app (`apps/web`)
 
 - Responsive, dark, mobile-first dashboard with desktop sidebar and mobile bottom navigation.
@@ -199,6 +205,7 @@ Later hosted services have free tiers subject to change and capacity/usage limit
 - Free model tiers: optional future adapter, only with explicit consent. Free quotas/models may change; no paid fallback should be automatic.
 - Android APK: distribute/install directly without paid Play Console registration.
 - GitHub Actions: optional scheduled reports within the free allowance.
+- GitHub Actions + Releases: public CI and downloadable Android debug APKs for tagged versions.
 
 No paid plan, billing-enabled fallback or custom paid domain is required. Hosting/account eligibility and provider policies must be checked at deployment time. The app cannot be safely deployed with personal records until persistent storage, authentication and isolation are implemented and tested.
 
@@ -228,8 +235,8 @@ Supabase placeholders are provided for the next integration phase. Never put a s
 | 4 — Nutrition database integrations, barcode/photo estimation with confirmation | Local catalog/logging works; external API/barcode/photo work pending |
 | 5 — Expanded workout library, programming and native workout timers | Basic rule-based web/mobile sessions exist; full parity/history pending |
 | 6 — Optional consent-based model adapter and advanced analytics/reports | Local deterministic coach exists; hosted model/agent adapters pending |
-| 7 — Security review, durable free-tier deployment, signed release APK and recovery test | Pending |
+| 7 — Security review, durable free-tier deployment, signed release APK and recovery test | Pending; Android debug APK can be distributed through GitHub Releases |
 
 ## License
 
-No license has been selected yet. Until one is added, normal copyright restrictions apply; public visibility does not automatically grant permission to reuse the code.
+This project is licensed under the [MIT License](LICENSE). Health guidance and fitness/nutrition references remain non-medical and are provided as-is.

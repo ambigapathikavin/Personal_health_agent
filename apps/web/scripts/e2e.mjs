@@ -1,8 +1,10 @@
 import { chromium } from "playwright";
+import { existsSync } from "node:fs";
 
 const base = process.env.BASE_URL ?? "http://127.0.0.1:3000";
-const executablePath = process.env.BROWSER_PATH ?? "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe";
-const browser = await chromium.launch({ executablePath, headless: true, args: ["--no-sandbox", "--disable-gpu"] });
+const edgePath = "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe";
+const executablePath = process.env.BROWSER_PATH ?? (existsSync(edgePath) ? edgePath : undefined);
+const browser = await chromium.launch({ ...(executablePath ? { executablePath } : {}), headless: true, args: ["--no-sandbox", "--disable-gpu"] });
 const errors = [];
 const results = [];
 
@@ -12,7 +14,7 @@ try {
   const routes = [
     ["/", "A little more"],
     ["/activity", "Activity, in"],
-    ["/health", "Your body’s"],
+    ["/health", "Your body"],
     ["/sleep", "A softer landing"],
     ["/nutrition", "Nourishment that"],
     ["/workouts", "Strength, skill"],
