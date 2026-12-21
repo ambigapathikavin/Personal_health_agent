@@ -1,0 +1,21 @@
+{
+  "id": "/",
+  "name": "Kavin Health OS",
+  "short_name": "Kavin Health",
+  "description": "Your private personal health workspace.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#080b0b",
+  "theme_color": "#080b0b",
+  "categories": ["health", "fitness", "lifestyle"],
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
