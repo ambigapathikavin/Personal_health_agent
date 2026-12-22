@@ -23,6 +23,7 @@ Do not parallelize this into placeholder directories. Each phase ships a tested 
 - Add Supabase Auth and a server-side repository layer. Only then connect web and Android to one account/backend.
 - Design offline queue/import and migration for local SQLite/preferences without deleting local records.
 - Add account recovery/logout, deletion/export, audit and privacy controls. Gate any real-record hosting on this phase's security acceptance.
+- **In progress:** Supabase magic-link auth, server authorization checks, a single-user deployment allowlist, durable-storage startup gate, and SQLite backup/restore tooling are implemented. `supabase/tests/rls_ownership.test.sql` adds anonymous and cross-user profile isolation checks. The RLS suite is not yet run because Supabase CLI and Docker are unavailable in this environment; the app's health records are still SQLite-backed.
 
 ## Phase 3 — Nutrition, workouts and habits on shared records
 
