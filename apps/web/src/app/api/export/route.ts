@@ -1,11 +1,13 @@
 import { getDb } from "@/lib/db";
 import { getProfile } from "@/lib/data";
 import { todayStr } from "@/lib/utils";
+import { assertAuthorizedMutation } from "@/lib/supabase/server";
 
 export const dynamic="force-dynamic";
 export const runtime="nodejs";
 
 export async function GET(){
+  await assertAuthorizedMutation();
   const profile=getProfile();if(!profile)return Response.json({error:"No profile"}, {status:404});
   const db=getDb();
   const exported={

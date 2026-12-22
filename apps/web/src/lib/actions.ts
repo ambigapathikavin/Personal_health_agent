@@ -7,6 +7,7 @@ import { seedDemoWorkspace } from "./seed";
 import { scaleNutrition } from "./nutrition";
 import { shiftDate, todayStr, uid } from "./utils";
 import type { WorkoutExercise } from "./types";
+import { assertAuthorizedMutation } from "./supabase/server";
 
 export interface ActionState {
   ok: boolean;
@@ -98,6 +99,7 @@ function wipePersonalData(db = getDb()) {
 }
 
 export async function completeOnboarding(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  await assertAuthorizedMutation();
   const parsed = parseProfile(fd);
   if (!parsed.success) return { ok: false, message: firstIssue(parsed.error) };
   const p = parsed.data;
@@ -141,6 +143,7 @@ export async function completeOnboarding(_prev: ActionState, fd: FormData): Prom
 }
 
 export async function resetDemoWorkspace(): Promise<ActionState> {
+  await assertAuthorizedMutation();
   try {
     withTransaction((tx) => {
       wipePersonalData(tx);
@@ -157,6 +160,7 @@ export async function resetDemoWorkspace(): Promise<ActionState> {
 }
 
 export async function clearAllWorkspaceData(): Promise<ActionState> {
+  await assertAuthorizedMutation();
   try {
     withTransaction((tx) => {
       for (const table of PERSONAL_TABLES) tx.exec(`DELETE FROM ${table}`);
@@ -179,6 +183,7 @@ const foodIdSchema = z.object({
 });
 
 export async function logFood(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  await assertAuthorizedMutation();
   const parsed = foodIdSchema.safeParse({
     foodId: s(fd, "foodId"),
     quantity: s(fd, "quantity") || "1",
@@ -215,6 +220,7 @@ export async function logFood(_prev: ActionState, fd: FormData): Promise<ActionS
 }
 
 export async function deleteFoodLog(fd: FormData): Promise<void> {
+  await assertAuthorizedMutation();
   const id = s(fd, "id");
   if (!id) return;
   getDb().prepare("DELETE FROM food_logs WHERE id = ?").run(id);
@@ -237,6 +243,7 @@ const customFoodSchema = z.object({
 });
 
 export async function addCustomFood(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  await assertAuthorizedMutation();
   const parsed = customFoodSchema.safeParse({
     name: s(fd, "name"),
     servingLabel: s(fd, "servingLabel"),
@@ -270,6 +277,7 @@ export async function addCustomFood(_prev: ActionState, fd: FormData): Promise<A
 }
 
 export async function logWater(fd: FormData): Promise<void> {
+  await assertAuthorizedMutation();
   const amount = Number(s(fd, "amountMl"));
   if (!Number.isFinite(amount) || amount <= 0 || amount > 5000) return;
   const date = s(fd, "date") || todayStr();
@@ -280,6 +288,7 @@ export async function logWater(fd: FormData): Promise<void> {
 }
 
 export async function deleteLastWaterLog(): Promise<void> {
+  await assertAuthorizedMutation();
   const db = getDb();
   const row = db.prepare("SELECT id, date FROM water_logs WHERE date = ? ORDER BY rowid DESC LIMIT 1").get(todayStr()) as { id?: string } | undefined;
   if (row?.id) {
@@ -295,6 +304,7 @@ const metricSchema = z.object({
 });
 
 export async function logHealthMetric(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  await assertAuthorizedMutation();
   const parsed = metricSchema.safeParse({ metric: s(fd, "metric"), value: s(fd, "value"), date: s(fd, "date") || todayStr() });
   if (!parsed.success) return { ok: false, message: parsed.error.issues[0]?.message ?? "Check the value." };
   const { metric, value, date } = parsed.data;
@@ -338,6 +348,7 @@ function sleepDurationMinutes(wakeDate: string, bedtime: string, wakeTime: strin
 }
 
 export async function logSleep(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  await assertAuthorizedMutation();
   const parsed = sleepSchema.safeParse({
     date: s(fd, "date") || todayStr(),
     bedtime: s(fd, "bedtime"),
@@ -367,6 +378,7 @@ export async function logSleep(_prev: ActionState, fd: FormData): Promise<Action
 }
 
 export async function toggleHabit(fd: FormData): Promise<void> {
+  await assertAuthorizedMutation();
   const habitId = s(fd, "habitId");
   const date = s(fd, "date") || todayStr();
   if (!habitId) return;
@@ -384,6 +396,7 @@ const habitSchema = z.object({
 });
 
 export async function addHabit(fd: FormData): Promise<ActionState> {
+  await assertAuthorizedMutation();
   const parsed = habitSchema.safeParse({ title: s(fd, "title"), emoji: s(fd, "emoji") || "✅", targetPerWeek: s(fd, "targetPerWeek") || "5" });
   if (!parsed.success) return { ok: false, message: parsed.error.issues[0]?.message ?? "Check the habit." };
   const db = getDb();
@@ -397,6 +410,7 @@ export async function addHabit(fd: FormData): Promise<ActionState> {
 }
 
 export async function deleteHabit(fd: FormData): Promise<void> {
+  await assertAuthorizedMutation();
   const id = s(fd, "id");
   if (!id) return;
   getDb().prepare("DELETE FROM habits WHERE id = ?").run(id);
@@ -413,6 +427,7 @@ const goalSchema = z.object({
 });
 
 export async function addGoal(fd: FormData): Promise<ActionState> {
+  await assertAuthorizedMutation();
   const parsed = goalSchema.safeParse({
     title: s(fd, "title"),
     category: s(fd, "category") || "other",
@@ -432,6 +447,7 @@ export async function addGoal(fd: FormData): Promise<ActionState> {
 }
 
 export async function updateGoalProgress(fd: FormData): Promise<ActionState> {
+  await assertAuthorizedMutation();
   const id = s(fd, "id");
   const value = Number(s(fd, "currentValue"));
   if (!id || !Number.isFinite(value) || value < 0) return { ok: false, message: "Enter a valid progress value." };
@@ -445,6 +461,7 @@ export async function updateGoalProgress(fd: FormData): Promise<ActionState> {
 }
 
 export async function toggleGoalStatus(fd: FormData): Promise<void> {
+  await assertAuthorizedMutation();
   const id = s(fd, "id");
   if (!id) return;
   const db = getDb();
@@ -456,6 +473,7 @@ export async function toggleGoalStatus(fd: FormData): Promise<void> {
 }
 
 export async function deleteGoal(fd: FormData): Promise<void> {
+  await assertAuthorizedMutation();
   const id = s(fd, "id");
   if (!id) return;
   getDb().prepare("DELETE FROM goals WHERE id = ?").run(id);
@@ -477,6 +495,7 @@ export async function completeWorkoutSession(input: {
   calories: number;
   exercises: WorkoutExercise[];
 }): Promise<ActionState> {
+  await assertAuthorizedMutation();
   const parsed = workoutSchema.safeParse(input);
   if (!parsed.success) return { ok: false, message: "Workout data was not valid." };
   const p = parsed.data;
@@ -489,6 +508,7 @@ export async function completeWorkoutSession(input: {
 }
 
 export async function deleteWorkoutSession(fd: FormData): Promise<void> {
+  await assertAuthorizedMutation();
   const id = s(fd, "id");
   if (!id) return;
   getDb().prepare("DELETE FROM workout_sessions WHERE id = ?").run(id);
@@ -496,6 +516,7 @@ export async function deleteWorkoutSession(fd: FormData): Promise<void> {
 }
 
 export async function clearCoachHistory(): Promise<void> {
+  await assertAuthorizedMutation();
   getDb().exec("DELETE FROM ai_messages");
   refresh();
 }

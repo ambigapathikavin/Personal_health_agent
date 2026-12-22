@@ -3,6 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import fs from "node:fs";
 import path from "node:path";
 import { seedDemoWorkspace } from "./seed";
+import { resolveDatabasePath } from "./deployment-safety";
 
 declare global {
   var __kavinHealthDb: DatabaseSync | undefined;
@@ -10,9 +11,15 @@ declare global {
 }
 
 export function getDbPath(): string {
-  if (process.env.HEALTH_DB_PATH) return process.env.HEALTH_DB_PATH;
-  if (process.env.VERCEL) return "/tmp/kavin-health.db";
-  return path.join(process.cwd(), ".data", "health.db");
+  return resolveDatabasePath({
+    healthDbPath: process.env.HEALTH_DB_PATH,
+    vercel: process.env.VERCEL,
+    nodeEnv: process.env.NODE_ENV,
+    supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL,
+    supabaseAnonKey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+    allowedUserId: process.env.APP_ALLOWED_USER_ID,
+    cwd: process.cwd(),
+  });
 }
 
 const SCHEMA = `
