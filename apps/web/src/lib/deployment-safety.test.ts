@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import path from "node:path";
 import { resolveDatabasePath } from "./deployment-safety";
 
 describe("production database deployment guard", () => {
@@ -33,7 +34,7 @@ describe("production database deployment guard", () => {
         nodeEnv: "development",
         cwd: "C:\\app",
       }),
-    ).toBe("C:\\app\\.data\\health.db");
+    ).toBe(path.join("C:\\app", ".data", "health.db"));
   });
 
   it("uses an explicitly configured local database path outside Vercel production", () => {
