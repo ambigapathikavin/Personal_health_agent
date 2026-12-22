@@ -41,13 +41,14 @@ select throws_ok(
   'new row violates row-level security policy for table "profiles"',
   'user A cannot insert a profile owned by user B'
 );
+with changed as (
+  update public.profiles
+  set display_name = 'forbidden'
+  where user_id = '10000000-0000-4000-8000-000000000002'
+  returning user_id
+)
 select is(
-  (with changed as (
-    update public.profiles
-    set display_name = 'forbidden'
-    where user_id = '10000000-0000-4000-8000-000000000002'
-    returning user_id
-  ) select count(*)::bigint from changed),
+  (select count(*)::bigint from changed),
   0::bigint,
   'user A cannot update user B profile'
 );

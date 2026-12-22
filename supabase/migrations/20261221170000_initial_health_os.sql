@@ -390,7 +390,7 @@ create policy "food_items_delete_own" on public.food_items
   for delete to authenticated using (user_id = (select auth.uid()) and is_public_reference = false);
 
 -- Apply owner-only CRUD policies to every user-owned table.
-do $$
+do $policy$
 declare
   t text;
   tables text[] := array[
@@ -408,4 +408,10 @@ begin
     execute format('create policy %I on public.%I for update to authenticated using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()))', t || '_update_owner', t);
     execute format('create policy %I on public.%I for delete to authenticated using (user_id = (select auth.uid()))', t || '_delete_owner', t);
   end loop;
-end $$;
+end; $policy$;
+
+-- Table privileges permit authenticated requests to reach the RLS policies;
+-- RLS remains responsible for restricting each row to its owner.
+grant select, insert, update, delete on all tables in schema public to authenticated;
+-- Allow the anonymous isolation test to prove that RLS returns no profiles.
+grant select on public.profiles to anon;
