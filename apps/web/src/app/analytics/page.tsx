@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Activity, ArrowRight, BarChart3, Moon, Weight } from "lucide-react";
-import { getDashboardData, getProfile, getWeightHistory } from "@/lib/data";
+import { loadDashboardData, loadProfile, loadWeightHistory } from "@/lib/data";
 import { PageFrame, SectionHead, StatCard } from "@/components/page-frame";
 import { StepsChart, HeartRateChart, WeightChart } from "@/components/charts";
 import { formatMinutes } from "@/lib/utils";
@@ -8,9 +8,9 @@ import { redirect } from "next/navigation";
 
 export const dynamic = "force-dynamic";
 
-export default function AnalyticsPage(){
-  const profile=getProfile();if(!profile?.onboarded)redirect("/onboarding");
-  const d=getDashboardData();const weights=getWeightHistory(90);
+export default async function AnalyticsPage(){
+  const profile=await loadProfile();if(!profile?.onboarded)redirect("/onboarding");
+  const d=await loadDashboardData();const weights=await loadWeightHistory(90);
   const current=d.series7.slice(-7);const previous=d.series30.slice(-14,-7);
   const avg=(xs:number[])=>xs.length?Math.round(xs.reduce((a,b)=>a+b,0)/xs.length):0;
   const curSteps=current.filter(x=>x.steps>0).map(x=>x.steps);const prevSteps=previous.filter(x=>x.steps>0).map(x=>x.steps);

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { ArrowRight, Heart, LockKeyhole, Smartphone, Sparkles } from "lucide-react";
-import { getHealthRecordSummary, getProfile, getSyncStatus } from "@/lib/data";
+import { loadHealthRecordSummary, loadProfile, loadSyncStatus } from "@/lib/data";
 import { OnboardingForm } from "@/components/forms";
 import { PageFrame, SectionHead } from "@/components/page-frame";
 import { SettingsTools } from "@/components/settings-tools";
@@ -8,9 +8,9 @@ import { redirect } from "next/navigation";
 
 export const dynamic="force-dynamic";
 
-export default function SettingsPage(){
-  const profile=getProfile();if(!profile?.onboarded)redirect("/onboarding");
-  const sync=getSyncStatus();const records=getHealthRecordSummary();
+export default async function SettingsPage(){
+  const profile=await loadProfile();if(!profile?.onboarded)redirect("/onboarding");
+  const sync=await loadSyncStatus();const records=await loadHealthRecordSummary();
   return <PageFrame profile={profile} sync={sync} pathname="/settings" eyebrow="Your data, your choices" title="Make this space" highlight="work for you." description="Update your targets, dietary preferences, privacy settings and data exports. This prototype stores data locally; cloud sync and account auth are not configured yet.">
     <SectionHead title="Profile and personal goals" note="All fields are optional to revise; unknown values stay explicitly unknown."/>
     <div className="card card-pad"><OnboardingForm initialValues={{name:profile.name,age:String(profile.age),heightCm:String(profile.heightCm),weightKg:String(profile.weightKg),targetWeightKg:profile.targetWeightKg?String(profile.targetWeightKg):"",fitnessGoal:profile.fitnessGoal,activityLevel:profile.activityLevel,dietaryPreference:profile.dietaryPreference,allergies:profile.allergies,equipment:profile.equipment,workoutMinutes:String(profile.workoutMinutes),sleepHours:String(profile.sleepTargetMin/60),waterTargetMl:String(profile.waterTargetMl),stepGoal:String(profile.stepGoal),calorieTarget:profile.calorieTarget?String(profile.calorieTarget):"",proteinTargetG:String(profile.proteinTargetG)}}/></div>

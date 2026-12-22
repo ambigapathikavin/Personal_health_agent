@@ -1,12 +1,12 @@
 import Link from "next/link";
 import { Activity, ArrowRight, ShieldCheck, Waves } from "lucide-react";
-import { getProfile } from "@/lib/data";
+import { loadProfile } from "@/lib/data";
 import { OnboardingForm } from "@/components/forms";
 
 export const dynamic = "force-dynamic";
 
-export default function OnboardingPage() {
-  const profile = getProfile();
+export default async function OnboardingPage() {
+  const profile = await loadProfile();
   return (
     <main className="page" style={{ maxWidth: 850, paddingTop: 44 }}>
       <Link href="/" className="brand" style={{ padding: 0, marginBottom: 35 }}>

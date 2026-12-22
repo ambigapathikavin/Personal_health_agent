@@ -1,16 +1,16 @@
 import { BrainCircuit, ShieldCheck, Sparkles } from "lucide-react";
-import { getAiMessages, getDashboardData, getProfile } from "@/lib/data";
+import { loadAiMessages, loadDashboardData, loadProfile } from "@/lib/data";
 import { CoachClient } from "@/components/coach-client";
 import { PageFrame, SectionHead } from "@/components/page-frame";
 import { redirect } from "next/navigation";
 
 export const dynamic = "force-dynamic";
 
-export default function CoachPage(){
-  const profile=getProfile();
+export default async function CoachPage(){
+  const profile=await loadProfile();
   if(!profile?.onboarded)redirect("/onboarding");
-  const d=getDashboardData();
-  const messages=getAiMessages(60);
+  const d=await loadDashboardData();
+  const messages=await loadAiMessages(60);
   return <PageFrame profile={profile} sync={d.sync} pathname="/coach" eyebrow="Grounded in your own records" title="Your coach, with" highlight="context." description="Ask about activity, food, sleep, workouts or trends. This free local coach uses deterministic calculations and your records — it does not invent missing health data." actions={<span className="pill-personal"><ShieldCheck size={11}/> Private local analysis</span>}>
     <div className="grid trend-grid" style={{marginTop:22}}>
       <CoachClient initialMessages={messages} mode={profile.mode}/>

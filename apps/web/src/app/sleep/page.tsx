@@ -1,17 +1,17 @@
 import Link from "next/link";
 import { Moon, Plus, ShieldAlert } from "lucide-react";
-import { getDashboardData, getProfile, getSleepEntries } from "@/lib/data";
+import { loadDashboardData, loadProfile, loadSleepEntries } from "@/lib/data";
 import { PageFrame, SectionHead, StatCard } from "@/components/page-frame";
 import { SleepForm } from "@/components/forms";
 import { redirect } from "next/navigation";
 
 export const dynamic = "force-dynamic";
 
-export default function SleepPage() {
-  const profile = getProfile();
+export default async function SleepPage() {
+  const profile = await loadProfile();
   if (!profile?.onboarded) redirect("/onboarding");
-  const d = getDashboardData();
-  const history = getSleepEntries(14, d.today);
+  const d = await loadDashboardData();
+  const history = await loadSleepEntries(14, d.today);
   const avg = history.length ? Math.round(history.reduce((a, x) => a + x.durationMin, 0) / history.length) : 0;
   return <PageFrame profile={profile} sync={d.sync} pathname="/sleep" eyebrow="Rest and recovery" title="A softer landing for" highlight="better days." description="Your sleep history, stages and self-rated quality. Wearable sleep stages are estimates; they don’t diagnose sleep conditions." actions={<Link className="btn btn-primary" href="#log"><Plus size={14} /> Add sleep log</Link>}>
     <div className="grid metric-grid" style={{ marginTop: 22 }}>

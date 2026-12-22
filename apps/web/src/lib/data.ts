@@ -20,6 +20,12 @@ import type {
   WorkoutSession,
 } from "./types";
 import { dateRange, round, shiftDate, todayStr } from "./utils";
+import {
+  loadHostedFoodCatalog,
+  loadHostedProfile,
+  loadHostedWorkspaceRows,
+  usesHostedDatabase,
+} from "./supabase/repository";
 
 type Row = Record<string, unknown>;
 
@@ -63,6 +69,14 @@ export function getProfile(): Profile | null {
     onboarded: num(row.onboarded) === 1,
     updatedAt: str(row.updated_at),
   };
+}
+
+export async function loadProfile(): Promise<Profile | null> {
+  return usesHostedDatabase() ? loadHostedProfile() : getProfile();
+}
+
+export async function loadFoodCatalog(query = ""): Promise<FoodItem[]> {
+  return usesHostedDatabase() ? loadHostedFoodCatalog(query) : getFoodCatalog(query);
 }
 
 function combineSources(sources: string[]): MetricSource | "mixed" | "none" {
@@ -441,6 +455,277 @@ export function getDashboardData(today = todayStr()) {
 
 export type DashboardData = ReturnType<typeof getDashboardData>;
 
+function hostedNumber(value: unknown, fallback = 0): number {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+function hostedString(value: unknown, fallback = ""): string {
+  return typeof value === "string" ? value : fallback;
+}
+
+function dateInZone(value: unknown, timezone: string): string {
+  if (typeof value !== "string" || !value) return "";
+  try {
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone: timezone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(new Date(value));
+  } catch {
+    return value.slice(0, 10);
+  }
+}
+
+function hostedSource(value: unknown): MetricSource {
+  return value === "demo" || value === "health_connect" || value === "import" ? value : "manual";
+}
+
+function emptyHostedMetrics(date: string): DailyMetrics {
+  return {
+    date,
+    steps: 0,
+    distanceKm: 0,
+    activeCalories: 0,
+    restingHr: null,
+    sleepMinutes: 0,
+    deepMin: 0,
+    remMin: 0,
+    lightMin: 0,
+    awakeMin: 0,
+    waterMl: 0,
+    workoutMinutes: 0,
+    weightKg: null,
+    spo2: null,
+    heartRate: [],
+    sources: {
+      steps: "none",
+      distanceKm: "none",
+      activeCalories: "none",
+      restingHr: "none",
+      sleepMinutes: "none",
+      waterMl: "none",
+      workoutMinutes: "none",
+      weightKg: "none",
+    },
+  };
+}
+
+function hostedMetricsForDate(
+  date: string,
+  timezone: string,
+  rows: Awaited<ReturnType<typeof loadHostedWorkspaceRows>>,
+): DailyMetrics {
+  const metrics = emptyHostedMetrics(date);
+  const records = rows.healthRecords.filter((row) => dateInZone(row.start_time, timezone) === date);
+  const heartRates = rows.heartRateRecords.filter((row) => dateInZone(row.record_time, timezone) === date);
+  const forType = (type: string) => records.filter((row) => row.record_type === type);
+  const latest = (type: string): number | null => {
+    const matching = forType(type);
+    const row = matching.at(-1);
+    return row ? hostedNumber(row.value) : null;
+  };
+  const sum = (type: string) => forType(type).reduce((total, row) => total + hostedNumber(row.value), 0);
+  const sources = (type: string) => [...new Set(forType(type).map((row) => hostedSource(row.source)))];
+  const combine = (values: MetricSource[]): MetricSource | "mixed" | "none" => {
+    const unique = [...new Set(values)];
+    return unique.length === 0 ? "none" : unique.length === 1 ? unique[0] : "mixed";
+  };
+  const sleepRows = rows.sleepRecords.filter((row) => dateInZone(row.end_time, timezone) === date);
+  const sleep = sleepRows.at(-1);
+  const sleepMetadata =
+    sleep?.metadata && typeof sleep.metadata === "object"
+      ? (sleep.metadata as Record<string, unknown>)
+      : {};
+  const waterRows = rows.waterLogs.filter((row) => row.local_date === date);
+  const workoutRows = rows.workouts.filter((row) => dateInZone(row.started_at ?? row.created_at, timezone) === date && row.completed === true);
+
+  metrics.steps = Math.round(sum("steps"));
+  metrics.distanceKm = round(sum("distance_km"), 2);
+  metrics.activeCalories = Math.round(sum("active_calories"));
+  metrics.restingHr = latest("resting_hr");
+  metrics.spo2 = latest("spo2");
+  metrics.weightKg = latest("weight_kg");
+  metrics.heartRate = [
+    ...heartRates.map((row) => ({
+      time: hostedString(row.record_time).slice(11, 16) || "—",
+      bpm: Math.round(hostedNumber(row.beats_per_minute)),
+    })),
+    ...forType("heart_rate").map((row) => ({
+      time: hostedString(row.start_time).slice(11, 16) || "—",
+      bpm: Math.round(hostedNumber(row.value)),
+    })),
+  ].sort((a, b) => a.time.localeCompare(b.time));
+  metrics.sleepMinutes = sleep
+    ? Math.max(
+        0,
+        Math.round((new Date(hostedString(sleep.end_time)).getTime() - new Date(hostedString(sleep.start_time)).getTime()) / 60_000),
+      )
+    : 0;
+  metrics.deepMin = hostedNumber(sleepMetadata.deepMin);
+  metrics.remMin = hostedNumber(sleepMetadata.remMin);
+  metrics.lightMin = hostedNumber(sleepMetadata.lightMin);
+  metrics.awakeMin = hostedNumber(sleepMetadata.awakeMin);
+  metrics.waterMl = waterRows.reduce((total, row) => total + hostedNumber(row.amount_ml), 0);
+  metrics.workoutMinutes = workoutRows.reduce((total, row) => total + hostedNumber(row.duration_min), 0);
+  metrics.sources = {
+    steps: combine(sources("steps")),
+    distanceKm: combine(sources("distance_km")),
+    activeCalories: combine(sources("active_calories")),
+    restingHr: combine(sources("resting_hr")),
+    sleepMinutes: sleep ? hostedSource(sleep.source) : "none",
+    waterMl: combine(waterRows.map((row) => hostedSource(row.source))),
+    workoutMinutes: combine(workoutRows.map((row) => hostedSource(row.source))),
+    weightKg: combine(sources("weight_kg")),
+  };
+  return metrics;
+}
+
+export async function loadDashboardData(today = todayStr()): Promise<DashboardData> {
+  if (!usesHostedDatabase()) return getDashboardData(today);
+  const profile = await loadHostedProfile();
+  if (!profile) throw new Error("Profile not initialised");
+  const rows = await loadHostedWorkspaceRows(today, 30);
+  const metricsFor = (date: string) => hostedMetricsForDate(date, profile.timezone, rows);
+  const todayMetrics = metricsFor(today);
+  const series30 = dateRange(today, 30).map(metricsFor);
+  const series14 = dateRange(today, 14).map(metricsFor);
+  const series7 = dateRange(today, 7).map(metricsFor);
+  const previous7 = dateRange(shiftDate(today, -1), 7).map(metricsFor);
+  const baseline14 = dateRange(shiftDate(today, -1), 14).map(metricsFor);
+  const diaryRows = rows.foodDiary.filter((row) => row.local_date === today);
+  const meals: Record<MealType, FoodLogEntry[]> = { breakfast: [], lunch: [], dinner: [], snack: [] };
+  for (const row of diaryRows) {
+    const meal = hostedString(row.meal_type) as MealType;
+    if (!(meal in meals)) continue;
+    meals[meal].push({
+      id: hostedString(row.id),
+      date: hostedString(row.local_date),
+      meal,
+      foodId: row.food_item_id ? hostedString(row.food_item_id) : null,
+      foodName: hostedString(row.food_name),
+      quantity: hostedNumber(row.quantity, 1),
+      servingLabel: hostedString(row.serving_label),
+      grams: hostedNumber(row.serving_grams) * hostedNumber(row.quantity, 1),
+      calories: hostedNumber(row.calories_kcal),
+      proteinG: hostedNumber(row.protein_g),
+      carbsG: hostedNumber(row.carbohydrates_g),
+      fatG: hostedNumber(row.fat_g),
+      fiberG: hostedNumber(row.fibre_g),
+      sugarG: hostedNumber(row.sugar_g),
+      sodiumMg: hostedNumber(row.sodium_mg),
+      source: hostedSource(row.source),
+      isDemo: row.is_demo === true,
+      createdAt: hostedString(row.logged_at),
+    });
+  }
+  const nutrition = sumNutrition(Object.values(meals).flat());
+  const sleepRows = rows.sleepRecords.filter((row) => dateInZone(row.end_time, profile.timezone) === today);
+  const sleepRow = sleepRows.at(-1);
+  const sleepMetadata =
+    sleepRow?.metadata && typeof sleepRow.metadata === "object"
+      ? (sleepRow.metadata as Record<string, unknown>)
+      : {};
+  const sleep: SleepEntry | null = sleepRow
+    ? {
+        id: hostedString(sleepRow.id),
+        date: today,
+        bedtime: hostedString(sleepRow.start_time),
+        wakeTime: hostedString(sleepRow.end_time),
+        durationMin: todayMetrics.sleepMinutes,
+        deepMin: hostedNumber(sleepMetadata.deepMin),
+        remMin: hostedNumber(sleepMetadata.remMin),
+        lightMin: hostedNumber(sleepMetadata.lightMin),
+        awakeMin: hostedNumber(sleepMetadata.awakeMin),
+        quality: hostedNumber(sleepMetadata.quality, 3),
+        notes: hostedString(sleepRow.notes),
+        source: hostedSource(sleepRow.source),
+        isDemo: false,
+      }
+    : null;
+  const habits: HabitWithStatus[] = rows.habits.map((row, index) => {
+    const id = hostedString(row.id);
+    const dates = new Set(
+      rows.habitLogs
+        .filter((log) => log.habit_id === id && log.completed === true)
+        .map((log) => hostedString(log.local_date)),
+    );
+    let cursor = dates.has(today) ? today : shiftDate(today, -1);
+    let streak = 0;
+    while (dates.has(cursor) && streak < 365) {
+      streak += 1;
+      cursor = shiftDate(cursor, -1);
+    }
+    return {
+      id,
+      title: hostedString(row.title),
+      emoji: hostedString(row.emoji, "✅"),
+      targetPerWeek: hostedNumber(row.target_per_week, 5),
+      color: ["emerald", "violet", "cyan", "amber", "indigo", "rose"][index % 6],
+      createdAt: hostedString(row.created_at),
+      completedToday: dates.has(today),
+      completedThisWeek: dateRange(today, 7).filter((date) => dates.has(date)).length,
+      streak,
+    };
+  });
+  const goals: Goal[] = rows.goals.map((row) => ({
+    id: hostedString(row.id),
+    title: hostedString(row.title),
+    category: hostedString(row.category),
+    targetValue: hostedNumber(row.target_value),
+    currentValue: hostedNumber(row.current_value),
+    unit: hostedString(row.unit),
+    deadline: typeof row.deadline === "string" ? row.deadline : null,
+    status: hostedString(row.status, "active") as Goal["status"],
+    createdAt: hostedString(row.created_at),
+  }));
+  const targets = computeNutritionTargets(profile);
+  const workoutsThisWeek = rows.workouts.filter(
+    (row) => row.completed === true && dateInZone(row.started_at ?? row.created_at, profile.timezone) >= shiftDate(today, -6),
+  ).length;
+  const workoutsPreviousWeek = rows.workouts.filter((row) => {
+    const date = dateInZone(row.started_at ?? row.created_at, profile.timezone);
+    return row.completed === true && date >= shiftDate(today, -13) && date <= shiftDate(today, -7);
+  }).length;
+  const sync: SyncStatus = {
+    mode: "personal",
+    label: rows.healthRecords.length ? "Supabase workspace" : "Connected · waiting for records",
+    detail: rows.healthRecords.length
+      ? "Your records are stored in your authenticated Supabase workspace."
+      : "No health measurements have been logged or synced yet.",
+    lastRecordAt: rows.healthRecords
+      .map((row) => hostedString(row.start_time))
+      .sort()
+      .at(-1) ?? null,
+    recordCount: rows.healthRecords.length,
+    bySource: [...new Set(rows.healthRecords.map((row) => hostedSource(row.source)))].map((source) => ({
+      source,
+      count: rows.healthRecords.filter((row) => hostedSource(row.source) === source).length,
+    })),
+  };
+  return {
+    profile,
+    targets,
+    today,
+    todayMetrics,
+    previous7,
+    series7,
+    series14,
+    series30,
+    nutrition,
+    meals,
+    sleep,
+    habits,
+    readiness: computeReadiness({ profile, today: todayMetrics, baselineDays: baseline14, sleepQuality: sleep?.quality ?? null }),
+    insights: buildInsights({ profile, today: todayMetrics, previous7, nutrition, targets, workoutsThisWeek, workoutsPreviousWeek }),
+    sync,
+    workoutsThisWeek,
+    workoutsPreviousWeek,
+    goalWeight: goals.find((goal) => goal.id === "goal-weight")?.currentValue ?? profile.weightKg,
+  };
+}
+
 export interface CoachContext {
   profile: Profile;
   today: string;
@@ -491,6 +776,35 @@ export function getCoachContext(today = todayStr()): CoachContext {
   };
 }
 
+export async function loadCoachContext(today = todayStr()): Promise<CoachContext> {
+  if (!usesHostedDatabase()) return getCoachContext(today);
+  const dashboard = await loadDashboardData(today);
+  const [catalog, workouts, goals, weightHistory] = await Promise.all([
+    loadHostedFoodCatalog(),
+    loadWorkouts(12),
+    loadGoals(),
+    loadWeightHistory(),
+  ]);
+  return {
+    profile: dashboard.profile,
+    today,
+    todayMetrics: dashboard.todayMetrics,
+    previous7: dashboard.previous7,
+    targets: dashboard.targets,
+    nutrition: dashboard.nutrition,
+    meals: dashboard.meals,
+    catalog,
+    workouts,
+    workoutsThisWeek: dashboard.workoutsThisWeek,
+    workoutsPreviousWeek: dashboard.workoutsPreviousWeek,
+    habits: dashboard.habits,
+    goals,
+    readiness: dashboard.readiness,
+    insights: dashboard.insights,
+    weightHistory,
+  };
+}
+
 export function getWorkoutPlanInput(today = todayStr()): WorkoutPlanInput {
   const profile = getProfile();
   if (!profile) throw new Error("Profile not initialised");
@@ -507,4 +821,141 @@ export function getExerciseLibrary() {
 
 export function getEmptyNutrition() {
   return emptyNutrition();
+}
+
+export async function loadMeals(date: string): Promise<Record<MealType, FoodLogEntry[]>> {
+  return (await loadDashboardData(date)).meals;
+}
+
+export async function loadSleepEntries(days = 14, today = todayStr()): Promise<SleepEntry[]> {
+  if (!usesHostedDatabase()) return getSleepEntries(days, today);
+  const profile = await loadHostedProfile();
+  if (!profile) return [];
+  const rows = await loadHostedWorkspaceRows(today, days);
+  return rows.sleepRecords.map((row) => {
+    const metadata =
+      row.metadata && typeof row.metadata === "object" ? (row.metadata as Record<string, unknown>) : {};
+    const start = hostedString(row.start_time);
+    const end = hostedString(row.end_time);
+    return {
+      id: hostedString(row.id),
+      date: dateInZone(end, profile.timezone),
+      bedtime: start,
+      wakeTime: end,
+      durationMin: Math.max(0, Math.round((new Date(end).getTime() - new Date(start).getTime()) / 60_000)),
+      deepMin: hostedNumber(metadata.deepMin),
+      remMin: hostedNumber(metadata.remMin),
+      lightMin: hostedNumber(metadata.lightMin),
+      awakeMin: hostedNumber(metadata.awakeMin),
+      quality: hostedNumber(metadata.quality, 3),
+      notes: hostedString(row.notes),
+      source: hostedSource(row.source),
+      isDemo: false,
+    };
+  });
+}
+
+export async function loadWorkouts(limit = 30): Promise<WorkoutSession[]> {
+  if (!usesHostedDatabase()) return getWorkouts(limit);
+  const { workouts } = await loadHostedWorkspaceRows(todayStr(), 3650);
+  return workouts.slice(0, limit).map((row) => ({
+    id: hostedString(row.id),
+    date: dateInZone(row.started_at ?? row.created_at, "Asia/Kolkata"),
+    name: hostedString(row.title),
+    category: hostedString(row.activity_type),
+    durationMin: hostedNumber(row.duration_min),
+    calories: hostedNumber(row.estimated_calories_kcal),
+    exercises: [],
+    completed: row.completed === true,
+    source: hostedSource(row.source),
+    isDemo: false,
+    createdAt: hostedString(row.created_at),
+  }));
+}
+
+export async function loadGoals(): Promise<Goal[]> {
+  if (!usesHostedDatabase()) return getGoals();
+  const dashboard = await loadDashboardData();
+  return dashboard.habits.length >= 0
+    ? (await loadHostedWorkspaceRows(todayStr(), 3650)).goals.map((row) => ({
+        id: hostedString(row.id),
+        title: hostedString(row.title),
+        category: hostedString(row.category),
+        targetValue: hostedNumber(row.target_value),
+        currentValue: hostedNumber(row.current_value),
+        unit: hostedString(row.unit),
+        deadline: typeof row.deadline === "string" ? row.deadline : null,
+        status: hostedString(row.status, "active") as Goal["status"],
+        createdAt: hostedString(row.created_at),
+      }))
+    : [];
+}
+
+export async function loadAiMessages(limit = 50): Promise<CoachMessage[]> {
+  if (!usesHostedDatabase()) return getAiMessages(limit);
+  const { messages } = await loadHostedWorkspaceRows(todayStr(), 3650);
+  return messages.slice(0, limit).reverse().map((row) => ({
+    id: hostedString(row.id),
+    role: hostedString(row.role) === "user" ? "user" : "assistant",
+    content: hostedString(row.content),
+    model: typeof row.model === "string" ? row.model : null,
+    createdAt: hostedString(row.created_at),
+  }));
+}
+
+export async function loadWeightHistory(limit = 60): Promise<Array<{ date: string; weightKg: number; source: MetricSource }>> {
+  if (!usesHostedDatabase()) return getWeightHistory(limit);
+  const { healthRecords } = await loadHostedWorkspaceRows(todayStr(), 3650);
+  return healthRecords
+    .filter((row) => row.record_type === "weight_kg")
+    .sort((a, b) => hostedString(a.start_time).localeCompare(hostedString(b.start_time)))
+    .slice(-limit)
+    .map((row) => ({
+      date: dateInZone(row.start_time, "Asia/Kolkata"),
+      weightKg: hostedNumber(row.value),
+      source: hostedSource(row.source),
+    }));
+}
+
+export async function loadHabitsWithStatus(today = todayStr()): Promise<HabitWithStatus[]> {
+  if (!usesHostedDatabase()) return getHabitsWithStatus(today);
+  return (await loadDashboardData(today)).habits;
+}
+
+export async function loadHabitCompletionRate(today = todayStr(), days = 7): Promise<number> {
+  if (!usesHostedDatabase()) return getHabitCompletionRate(today, days);
+  const { habits, habitLogs } = await loadHostedWorkspaceRows(today, Math.max(days, 61));
+  if (!habits.length) return 0;
+  const start = shiftDate(today, -(days - 1));
+  const count = habitLogs.filter(
+    (row) => row.completed === true && hostedString(row.local_date) >= start && hostedString(row.local_date) <= today,
+  ).length;
+  return Math.min(100, Math.round((count / (habits.length * days)) * 100));
+}
+
+export async function loadHealthRecordSummary(): Promise<ReturnType<typeof getHealthRecordSummary>> {
+  if (!usesHostedDatabase()) return getHealthRecordSummary();
+  const { healthRecords } = await loadHostedWorkspaceRows(todayStr(), 3650);
+  const byType = new Map<string, Array<Record<string, unknown>>>();
+  for (const row of healthRecords) {
+    const type = hostedString(row.record_type);
+    byType.set(type, [...(byType.get(type) ?? []), row]);
+  }
+  return [...byType.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([type, records]) => {
+    const times = records.map((row) => hostedString(row.start_time)).sort();
+    const sources = [...new Set(records.map((row) => hostedString(row.source_app) || hostedString(row.source)))];
+    return {
+      type,
+      count: records.length,
+      earliest: dateInZone(times[0], "Asia/Kolkata"),
+      latest: dateInZone(times.at(-1), "Asia/Kolkata"),
+      sources: sources.join(","),
+      lastSourceLabel: sources.at(-1) ?? "Unknown",
+    };
+  });
+}
+
+export async function loadSyncStatus(): Promise<SyncStatus> {
+  if (!usesHostedDatabase()) return getSyncStatus();
+  return (await loadDashboardData()).sync;
 }

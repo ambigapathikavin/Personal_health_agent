@@ -1,16 +1,16 @@
 import Link from "next/link";
 import { CheckSquare2, Plus, Target, Trophy } from "lucide-react";
 import { deleteGoal, toggleGoalStatus, toggleHabit } from "@/lib/actions";
-import { getDashboardData, getGoals, getHabitCompletionRate, getHabitsWithStatus, getProfile } from "@/lib/data";
+import { loadDashboardData, loadGoals, loadHabitCompletionRate, loadHabitsWithStatus, loadProfile } from "@/lib/data";
 import { PageFrame, SectionHead, StatCard } from "@/components/page-frame";
 import { AddGoalForm, AddHabitForm, GoalProgressForm } from "@/components/habit-actions";
 import { redirect } from "next/navigation";
 
 export const dynamic="force-dynamic";
 
-export default function HabitsPage(){
-  const profile=getProfile();if(!profile?.onboarded)redirect("/onboarding");
-  const d=getDashboardData();const habits=getHabitsWithStatus(d.today);const goals=getGoals();const rate=getHabitCompletionRate(d.today);
+export default async function HabitsPage(){
+  const profile=await loadProfile();if(!profile?.onboarded)redirect("/onboarding");
+  const d=await loadDashboardData();const habits=await loadHabitsWithStatus(d.today);const goals=await loadGoals();const rate=await loadHabitCompletionRate(d.today);
   return <PageFrame profile={profile} sync={d.sync} pathname="/habits" eyebrow="Small actions, steady progress" title="Build a rhythm that" highlight="feels like yours." description="Track habits and goals you choose. A streak is a record of consistency, not a judgement." actions={<Link className="btn btn-primary" href="#add-habit"><Plus size={13}/> Add a habit</Link>}>
     <div className="grid metric-grid" style={{marginTop:22}}><StatCard label="Habits you track" value={habits.length} note="All customisable" icon={<CheckSquare2 size={14}/>}/><StatCard label="Weekly completion" value={`${rate}%`} note="Based on logged check-ins"/><StatCard label="Active goals" value={goals.filter(g=>g.status==="active").length} note={`${goals.filter(g=>g.status==="completed").length} completed`} icon={<Target size={14}/>}/><StatCard label="Longest current streak" value={`${Math.max(0,...habits.map(h=>h.streak))}`} unit="days" note="From your logged check-ins" icon={<Trophy size={14}/>}/></div>
     <SectionHead title="Today’s check-in" note="Tap a box to mark a habit complete or undo it."/>

@@ -8,6 +8,31 @@ import { scaleNutrition } from "./nutrition";
 import { shiftDate, todayStr, uid } from "./utils";
 import type { WorkoutExercise } from "./types";
 import { assertAuthorizedMutation } from "./supabase/server";
+import {
+  addHostedCustomFood,
+  addHostedFood,
+  addHostedGoal,
+  addHostedHabit,
+  addHostedHealthRecord,
+  addHostedSleep,
+  addHostedWater,
+  addHostedWorkout,
+  clearHostedCoachHistory,
+  clearHostedHealthData,
+  deleteHostedFood,
+  deleteHostedGoal,
+  deleteHostedHabit,
+  deleteHostedWorkout,
+  deleteLastHostedWater,
+  toggleHostedHabit,
+  updateHostedGoal,
+} from "./supabase/mutations";
+import {
+  loadHostedFoodCatalog,
+  loadHostedWorkspaceRows,
+  saveHostedProfile,
+  usesHostedDatabase,
+} from "./supabase/repository";
 
 export interface ActionState {
   ok: boolean;
@@ -104,6 +129,14 @@ export async function completeOnboarding(_prev: ActionState, fd: FormData): Prom
   if (!parsed.success) return { ok: false, message: firstIssue(parsed.error) };
   const p = parsed.data;
   try {
+    if (usesHostedDatabase()) {
+      await saveHostedProfile({
+        ...p,
+        sleepTargetMin: Math.round(p.sleepHours * 60),
+      });
+      refresh();
+      return { ok: true, message: "Your personal workspace is ready." };
+    }
     const db = getDb();
     const existing = db.prepare("SELECT mode FROM profile WHERE id = 1").get() as { mode?: string } | undefined;
     const startingFromDemo = !existing || existing.mode === "demo";
@@ -144,6 +177,7 @@ export async function completeOnboarding(_prev: ActionState, fd: FormData): Prom
 
 export async function resetDemoWorkspace(): Promise<ActionState> {
   await assertAuthorizedMutation();
+  if (usesHostedDatabase()) return { ok: false, message: "Demo data is only available in local development." };
   try {
     withTransaction((tx) => {
       wipePersonalData(tx);
@@ -162,6 +196,11 @@ export async function resetDemoWorkspace(): Promise<ActionState> {
 export async function clearAllWorkspaceData(): Promise<ActionState> {
   await assertAuthorizedMutation();
   try {
+    if (usesHostedDatabase()) {
+      await clearHostedHealthData();
+      refresh();
+      return { ok: true, message: "Your health logs have been deleted. Your profile was kept." };
+    }
     withTransaction((tx) => {
       for (const table of PERSONAL_TABLES) tx.exec(`DELETE FROM ${table}`);
       tx.exec("DELETE FROM food_catalog WHERE is_custom = 1");
@@ -191,6 +230,25 @@ export async function logFood(_prev: ActionState, fd: FormData): Promise<ActionS
     date: s(fd, "date") || undefined,
   });
   if (!parsed.success) return { ok: false, message: parsed.error.issues[0]?.message ?? "Check the food entry." };
+  if (usesHostedDatabase()) {
+    const foods = await loadHostedFoodCatalog();
+    const food = foods.find((item) => item.id === parsed.data.foodId);
+    if (!food) return { ok: false, message: "That food was not found in the catalog." };
+    const quantity = parsed.data.quantity;
+    const scaled = scaleNutrition(food, quantity);
+    await addHostedFood({
+      date: parsed.data.date ?? todayStr(),
+      meal: parsed.data.meal,
+      foodId: food.isCustom ? food.id : null,
+      foodName: food.name,
+      quantity,
+      servingLabel: food.servingLabel,
+      grams: food.servingGrams * quantity,
+      ...scaled,
+    });
+    refresh();
+    return { ok: true, message: `${food.name} added to ${parsed.data.meal}.` };
+  }
   const db = getDb();
   const food = db.prepare("SELECT * FROM food_catalog WHERE id = ?").get(parsed.data.foodId) as Record<string, unknown> | undefined;
   if (!food) return { ok: false, message: "That food was not found in the catalog." };
@@ -223,6 +281,11 @@ export async function deleteFoodLog(fd: FormData): Promise<void> {
   await assertAuthorizedMutation();
   const id = s(fd, "id");
   if (!id) return;
+  if (usesHostedDatabase()) {
+    await deleteHostedFood(id);
+    refresh();
+    return;
+  }
   getDb().prepare("DELETE FROM food_logs WHERE id = ?").run(id);
   refresh();
 }
@@ -262,6 +325,21 @@ export async function addCustomFood(_prev: ActionState, fd: FormData): Promise<A
   const p = parsed.data;
   const id = uid("custom");
   const scaled = scaleNutrition(p, p.quantity);
+  if (usesHostedDatabase()) {
+    const foodId = await addHostedCustomFood(p);
+    await addHostedFood({
+      date: todayStr(),
+      meal: p.meal,
+      foodId,
+      foodName: p.name,
+      quantity: p.quantity,
+      servingLabel: p.servingLabel,
+      grams: p.servingGrams * p.quantity,
+      ...scaled,
+    });
+    refresh();
+    return { ok: true, message: `${p.name} saved to My foods and logged to ${p.meal}.` };
+  }
   withTransaction((tx) => {
     tx.prepare(
       `INSERT INTO food_catalog (id, name, category, region, serving_label, serving_grams, calories, protein_g, carbs_g, fat_g, fiber_g, sugar_g, sodium_mg, source, is_custom)
@@ -281,6 +359,11 @@ export async function logWater(fd: FormData): Promise<void> {
   const amount = Number(s(fd, "amountMl"));
   if (!Number.isFinite(amount) || amount <= 0 || amount > 5000) return;
   const date = s(fd, "date") || todayStr();
+  if (usesHostedDatabase()) {
+    await addHostedWater(amount, date);
+    refresh();
+    return;
+  }
   getDb()
     .prepare("INSERT INTO water_logs (id, date, amount_ml, source, is_demo, created_at) VALUES (?, ?, ?, 'manual', 0, ?)")
     .run(uid("water"), date, Math.round(amount), new Date().toISOString());
@@ -289,6 +372,11 @@ export async function logWater(fd: FormData): Promise<void> {
 
 export async function deleteLastWaterLog(): Promise<void> {
   await assertAuthorizedMutation();
+  if (usesHostedDatabase()) {
+    await deleteLastHostedWater(todayStr());
+    refresh();
+    return;
+  }
   const db = getDb();
   const row = db.prepare("SELECT id, date FROM water_logs WHERE date = ? ORDER BY rowid DESC LIMIT 1").get(todayStr()) as { id?: string } | undefined;
   if (row?.id) {
@@ -318,6 +406,11 @@ export async function logHealthMetric(_prev: ActionState, fd: FormData): Promise
   };
   const [min, max, unit] = limits[metric];
   if (value < min || value > max) return { ok: false, message: `Value must be between ${min} and ${max} ${unit}.` };
+  if (usesHostedDatabase()) {
+    await addHostedHealthRecord({ metric, value, date, unit });
+    refresh();
+    return { ok: true, message: "Health record saved." };
+  }
   withTransaction((tx) => {
     tx.prepare(
       "INSERT INTO health_records (id, date, type, value, unit, source, source_label, recorded_at, is_demo) VALUES (?, ?, ?, ?, ?, 'manual', 'Manual log', ?, 0)",
@@ -366,6 +459,22 @@ export async function logSleep(_prev: ActionState, fd: FormData): Promise<Action
   const stages = p.deepMin + p.remMin + p.awakeMin;
   if (stages > duration) return { ok: false, message: "Deep, REM and awake minutes cannot add up to more than total time in bed." };
   const light = duration - stages;
+  if (usesHostedDatabase()) {
+    await addHostedSleep({
+      date: p.date,
+      bedtime: p.bedtime,
+      wakeTime: p.wakeTime,
+      durationMin: duration,
+      deepMin: Math.round(p.deepMin),
+      remMin: Math.round(p.remMin),
+      lightMin: Math.round(light),
+      awakeMin: Math.round(p.awakeMin),
+      quality: p.quality,
+      notes: p.notes,
+    });
+    refresh();
+    return { ok: true, message: `Sleep saved: ${Math.floor(duration / 60)}h ${duration % 60}m.` };
+  }
   withTransaction((tx) => {
     tx.prepare("DELETE FROM sleep_sessions WHERE date = ?").run(p.date);
     tx.prepare(
@@ -382,6 +491,11 @@ export async function toggleHabit(fd: FormData): Promise<void> {
   const habitId = s(fd, "habitId");
   const date = s(fd, "date") || todayStr();
   if (!habitId) return;
+  if (usesHostedDatabase()) {
+    await toggleHostedHabit(habitId, date);
+    refresh();
+    return;
+  }
   const db = getDb();
   const existing = db.prepare("SELECT 1 AS x FROM habit_logs WHERE habit_id = ? AND date = ?").get(habitId, date);
   if (existing) db.prepare("DELETE FROM habit_logs WHERE habit_id = ? AND date = ?").run(habitId, date);
@@ -399,6 +513,11 @@ export async function addHabit(fd: FormData): Promise<ActionState> {
   await assertAuthorizedMutation();
   const parsed = habitSchema.safeParse({ title: s(fd, "title"), emoji: s(fd, "emoji") || "✅", targetPerWeek: s(fd, "targetPerWeek") || "5" });
   if (!parsed.success) return { ok: false, message: parsed.error.issues[0]?.message ?? "Check the habit." };
+  if (usesHostedDatabase()) {
+    await addHostedHabit(parsed.data);
+    refresh();
+    return { ok: true, message: "Habit added." };
+  }
   const db = getDb();
   const count = Number((db.prepare("SELECT COUNT(*) AS c FROM habits").get() as { c: number }).c);
   const colors = ["emerald", "violet", "cyan", "amber", "indigo", "rose"];
@@ -413,6 +532,11 @@ export async function deleteHabit(fd: FormData): Promise<void> {
   await assertAuthorizedMutation();
   const id = s(fd, "id");
   if (!id) return;
+  if (usesHostedDatabase()) {
+    await deleteHostedHabit(id);
+    refresh();
+    return;
+  }
   getDb().prepare("DELETE FROM habits WHERE id = ?").run(id);
   refresh();
 }
@@ -439,6 +563,11 @@ export async function addGoal(fd: FormData): Promise<ActionState> {
   if (!parsed.success) return { ok: false, message: parsed.error.issues[0]?.message ?? "Check the goal values." };
   const p = parsed.data;
   const status = p.currentValue >= p.targetValue ? "completed" : "active";
+  if (usesHostedDatabase()) {
+    await addHostedGoal(p);
+    refresh();
+    return { ok: true, message: "Goal added." };
+  }
   getDb()
     .prepare("INSERT INTO goals (id, title, category, target_value, current_value, unit, deadline, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
     .run(uid("goal"), p.title, p.category, p.targetValue, p.currentValue, p.unit, p.deadline, status, new Date().toISOString());
@@ -451,6 +580,15 @@ export async function updateGoalProgress(fd: FormData): Promise<ActionState> {
   const id = s(fd, "id");
   const value = Number(s(fd, "currentValue"));
   if (!id || !Number.isFinite(value) || value < 0) return { ok: false, message: "Enter a valid progress value." };
+  if (usesHostedDatabase()) {
+    const goals = await loadHostedWorkspaceRows(todayStr(), 3650);
+    const goal = goals.goals.find((row) => row.id === id);
+    if (!goal) return { ok: false, message: "Goal not found." };
+    const status = goal.status === "paused" ? "paused" : value >= Number(goal.target_value) ? "completed" : "active";
+    await updateHostedGoal(id, { current_value: value, status });
+    refresh();
+    return { ok: true, message: "Goal progress updated." };
+  }
   const db = getDb();
   const goal = db.prepare("SELECT target_value, status FROM goals WHERE id = ?").get(id) as { target_value?: number; status?: string } | undefined;
   if (!goal) return { ok: false, message: "Goal not found." };
@@ -464,6 +602,14 @@ export async function toggleGoalStatus(fd: FormData): Promise<void> {
   await assertAuthorizedMutation();
   const id = s(fd, "id");
   if (!id) return;
+  if (usesHostedDatabase()) {
+    const goals = await loadHostedWorkspaceRows(todayStr(), 3650);
+    const goal = goals.goals.find((row) => row.id === id);
+    if (!goal) return;
+    await updateHostedGoal(id, { status: goal.status === "paused" ? "active" : "paused" });
+    refresh();
+    return;
+  }
   const db = getDb();
   const goal = db.prepare("SELECT status FROM goals WHERE id = ?").get(id) as { status?: string } | undefined;
   if (!goal) return;
@@ -476,6 +622,11 @@ export async function deleteGoal(fd: FormData): Promise<void> {
   await assertAuthorizedMutation();
   const id = s(fd, "id");
   if (!id) return;
+  if (usesHostedDatabase()) {
+    await deleteHostedGoal(id);
+    refresh();
+    return;
+  }
   getDb().prepare("DELETE FROM goals WHERE id = ?").run(id);
   refresh();
 }
@@ -485,7 +636,14 @@ const workoutSchema = z.object({
   category: z.string().trim().min(2).max(60),
   durationMin: z.coerce.number().int().min(1).max(600),
   calories: z.coerce.number().min(0).max(10000),
-  exercises: z.array(z.object({ name: z.string(), sets: z.number(), reps: z.string(), completed: z.boolean() })).max(40),
+  exercises: z.array(z.object({
+    name: z.string().trim().min(1).max(120),
+    sets: z.number().int().min(1).max(30),
+    reps: z.string().max(40),
+    restSec: z.number().int().min(0).max(3600),
+    target: z.string().max(300),
+    instructions: z.string().max(1000),
+  })).max(40),
 });
 
 export async function completeWorkoutSession(input: {
@@ -500,6 +658,14 @@ export async function completeWorkoutSession(input: {
   if (!parsed.success) return { ok: false, message: "Workout data was not valid." };
   const p = parsed.data;
   const stored = p.exercises.map((e) => ({ name: e.name, sets: e.sets, reps: e.reps, completed: true }));
+  if (usesHostedDatabase()) {
+    await addHostedWorkout({
+      ...p,
+      date: todayStr(),
+    });
+    refresh();
+    return { ok: true, message: "Workout saved to history." };
+  }
   getDb()
     .prepare("INSERT INTO workout_sessions (id, date, name, category, duration_min, calories, exercises_json, completed, source, is_demo, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, 'manual', 0, ?)")
     .run(uid("workout"), todayStr(), p.name, p.category, p.durationMin, Math.round(p.calories), JSON.stringify(stored), new Date().toISOString());
@@ -511,12 +677,22 @@ export async function deleteWorkoutSession(fd: FormData): Promise<void> {
   await assertAuthorizedMutation();
   const id = s(fd, "id");
   if (!id) return;
+  if (usesHostedDatabase()) {
+    await deleteHostedWorkout(id);
+    refresh();
+    return;
+  }
   getDb().prepare("DELETE FROM workout_sessions WHERE id = ?").run(id);
   refresh();
 }
 
 export async function clearCoachHistory(): Promise<void> {
   await assertAuthorizedMutation();
+  if (usesHostedDatabase()) {
+    await clearHostedCoachHistory();
+    refresh();
+    return;
+  }
   getDb().exec("DELETE FROM ai_messages");
   refresh();
 }

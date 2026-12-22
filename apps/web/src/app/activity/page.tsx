@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Activity, Footprints, Flame, Plus, Timer } from "lucide-react";
-import { getDashboardData, getProfile } from "@/lib/data";
+import { loadDashboardData, loadProfile } from "@/lib/data";
 import { StepsChart, HeartRateChart } from "@/components/charts";
 import { PageFrame, SectionHead, StatCard } from "@/components/page-frame";
 import { DataProvenance } from "@/components/app-shell";
@@ -9,10 +9,10 @@ import { redirect } from "next/navigation";
 
 export const dynamic = "force-dynamic";
 
-export default function ActivityPage() {
-  const profile = getProfile();
+export default async function ActivityPage() {
+  const profile = await loadProfile();
   if (!profile?.onboarded) redirect("/onboarding");
-  const d = getDashboardData();
+  const d = await loadDashboardData();
   const days = d.series7.filter((day) => day.steps > 0);
   const avg = days.length ? Math.round(days.reduce((a, x) => a + x.steps, 0) / days.length) : 0;
   return <PageFrame profile={profile} sync={d.sync} pathname="/activity" eyebrow="Move with intention" title="Activity, in" highlight="context." description="A clear view of your daily movement, based only on data you’ve actually logged or imported." actions={<Link className="btn btn-primary" href="#log"><Plus size={14} /> Log a measurement</Link>}>

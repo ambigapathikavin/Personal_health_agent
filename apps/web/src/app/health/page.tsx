@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Activity, ArrowRight, Heart, HeartPulse, Plus, ShieldCheck, Weight } from "lucide-react";
-import { getDashboardData, getProfile, getWeightHistory } from "@/lib/data";
+import { loadDashboardData, loadProfile, loadWeightHistory } from "@/lib/data";
 import { PageFrame, SectionHead, StatCard } from "@/components/page-frame";
 import { WeightChart } from "@/components/charts";
 import { HealthMetricForm } from "@/components/forms";
@@ -8,11 +8,11 @@ import { redirect } from "next/navigation";
 
 export const dynamic = "force-dynamic";
 
-export default function HealthPage() {
-  const profile = getProfile();
+export default async function HealthPage() {
+  const profile = await loadProfile();
   if (!profile?.onboarded) redirect("/onboarding");
-  const d = getDashboardData();
-  const weights = getWeightHistory(60);
+  const d = await loadDashboardData();
+  const weights = await loadWeightHistory(60);
   return <PageFrame profile={profile} sync={d.sync} pathname="/health" eyebrow="Signals, not diagnoses" title="Your body’s" highlight="bigger picture." description="Explore trends, understand where each record comes from, and keep your own wellness data in context." actions={<Link className="btn btn-primary" href="#log"><Plus size={14} /> Add a reading</Link>}>
     <div className="grid metric-grid" style={{ marginTop: 22 }}>
       <StatCard label="Resting heart rate" value={d.todayMetrics.restingHr ?? "—"} unit={d.todayMetrics.restingHr ? "bpm" : ""} note={d.todayMetrics.sources.restingHr === "none" ? "Not recorded today" : `Source: ${d.todayMetrics.sources.restingHr}`} icon={<HeartPulse size={14} />} />

@@ -1,18 +1,18 @@
 import Link from "next/link";
 import { Activity, ArrowRight, Dumbbell, Flame, Timer } from "lucide-react";
 import { generateWorkoutPlan } from "@/lib/fitness";
-import { getDashboardData, getProfile, getWorkouts } from "@/lib/data";
+import { loadDashboardData, loadProfile, loadWorkouts } from "@/lib/data";
 import { PageFrame, SectionHead, StatCard } from "@/components/page-frame";
 import { WorkoutPlayer } from "@/components/workout-player";
 import { redirect } from "next/navigation";
 
 export const dynamic = "force-dynamic";
 
-export default function WorkoutsPage() {
-  const profile=getProfile();
+export default async function WorkoutsPage() {
+  const profile=await loadProfile();
   if(!profile?.onboarded) redirect("/onboarding");
-  const d=getDashboardData();
-  const history=getWorkouts(30);
+  const d=await loadDashboardData();
+  const history=await loadWorkouts(30);
   const plan=generateWorkoutPlan({profile,recentSessions:history,today:d.today});
   const completed=history.filter((w)=>w.completed).length;
   const minutes=history.filter((w)=>w.completed).reduce((a,w)=>a+w.durationMin,0);

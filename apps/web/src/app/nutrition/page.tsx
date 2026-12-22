@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Apple, Droplets, Plus, Sparkles } from "lucide-react";
-import { getDashboardData, getFoodCatalog, getProfile, getMeals } from "@/lib/data";
+import { loadDashboardData, loadFoodCatalog, loadProfile, loadMeals } from "@/lib/data";
 import { PageFrame, SectionHead, StatCard } from "@/components/page-frame";
 import { FoodLogForm, CustomFoodForm } from "@/components/forms";
 import { logWater } from "@/lib/actions";
@@ -11,12 +11,12 @@ export const dynamic = "force-dynamic";
 
 const mealLabels = { breakfast: "Breakfast", lunch: "Lunch", dinner: "Dinner", snack: "Snacks" } as const;
 
-export default function NutritionPage() {
-  const profile = getProfile();
+export default async function NutritionPage() {
+  const profile = await loadProfile();
   if (!profile?.onboarded) redirect("/onboarding");
-  const d = getDashboardData();
-  const foods = getFoodCatalog();
-  const meals = getMeals(d.today);
+  const d = await loadDashboardData();
+  const foods = await loadFoodCatalog();
+  const meals = await loadMeals(d.today);
   const waterPct = Math.min(100, Math.round((d.todayMetrics.waterMl / profile.waterTargetMl) * 100));
   return <PageFrame profile={profile} sync={d.sync} pathname="/nutrition" eyebrow="Food, without the guesswork" title="Nourishment that" highlight="fits your life." description="Log portions, check estimates and build your own recipes. Food values vary with ingredients and cooking — edit or replace estimates whenever you have better information." actions={<Link className="btn btn-primary" href="#log"><Plus size={14}/> Log food</Link>}>
     <div className="grid metric-grid" style={{ marginTop: 22 }}>
