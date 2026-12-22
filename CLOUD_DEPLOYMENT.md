@@ -86,7 +86,7 @@ Only after acceptance should the user designate the VM as primary. Preserve the 
 - Place the backup directory on a separate, private durable volume or transfer the resulting file to encrypted off-VM storage. A backup beside the live database protects against some corruption, but not VM or disk loss. Protect the archive and encryption key separately.
 - Keep dated, encrypted backups outside the VM; protect archive and key separately. Do not store a private SSH key inside the Hermes backup.
 - Before upgrades or config changes, create a new backup and record the Hermes version.
-- To restore SQLite, stop the app, preserve the current database, copy a verified snapshot to the configured database path, set restrictive filesystem permissions, and start the app. Then run `PRAGMA integrity_check` and verify expected row counts before accepting writes. Hermes state uses its own documented restore command.
+- To restore SQLite, stop the app and set `HEALTH_DB_PATH` to the destination database. Run `npm run restore:db -- <backup-file>`; the script rejects live `-wal`/`-shm` sidecars, validates the backup, stages and validates a copy, and preserves the current database as a `.pre-restore-*.sqlite` file before swapping. Start the app, verify expected row counts and exercise basic reads/writes before accepting the restore. Hermes state uses its own documented restore command.
 - For rollback, stop the VM Hermes service first, then resume the Windows instance from its local state/backup. Never allow both to write to one shared state directory.
 - Periodically test restore into an isolated home. Maintain the last known-good backup and verify retention against the OCI five-backup limit if OCI volume backups are used.
 
